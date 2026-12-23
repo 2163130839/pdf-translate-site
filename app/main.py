@@ -19,6 +19,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -28,6 +29,10 @@ DATA.mkdir(parents=True, exist_ok=True)
 MAX_MB = int(os.environ.get("MAX_UPLOAD_MB", "100"))
 
 app = FastAPI(title="英文论文 PDF 翻译")
+# GitHub Pages 前端跨域调用后端（无 cookie/凭证，Key 随请求体传）
+app.add_middleware(
+    CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"]
+)
 jobs: dict[str, dict] = {}
 lock = threading.Lock()
 
