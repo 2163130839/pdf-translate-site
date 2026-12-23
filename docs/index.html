@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>英文论文 PDF 翻译 · PDFMathTranslate-next + BabelDOC</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; font-family:"PingFang SC","Microsoft YaHei",system-ui,sans-serif;
+         background:#faf7f2; color:#26221c; }
+  .wrap { max-width:820px; margin:0 auto; padding:32px 18px 60px; }
+  h1 { font-size:26px; margin:0 0 6px; }
+  .sub { color:#6b6357; margin:0 0 24px; line-height:1.6; }
+  .card { background:#ffffff; border:1px solid #e7dfd2; border-radius:14px;
+          padding:20px; margin-bottom:16px; }
+  #drop { border:2px dashed #cbbfa8; border-radius:12px; padding:38px 16px;
+          text-align:center; cursor:pointer; background:#fffdf8; }
+  #drop.over { border-color:#b07d2b; background:#fdf3e0; }
+  #drop b { font-size:17px; }
+  label { display:block; font-size:13px; color:#6b6357; margin:14px 0 5px; }
+  input, select { width:100%; padding:10px 12px; border:1px solid #d8cfbe;
+          border-radius:9px; font-size:15px; background:#fff; color:#26221c; }
+  .row { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
+  @media (max-width:600px){ .row{grid-template-columns:1fr;} }
+  button { border:0; border-radius:10px; padding:13px 22px; font-size:16px;
+           cursor:pointer; }
+  #go { background:#b07d2b; color:#fff; width:100%; margin-top:18px; }
+  #go:disabled { background:#d8cfbe; cursor:not-allowed; }
+  .dl { background:#f3ead9; color:#7a5514; margin-right:10px; }
+  .bar { height:12px; background:#efe7d8; border-radius:6px; overflow:hidden;
+         margin:10px 0; display:none; }
+  .bar i { display:block; height:100%; width:0; background:#b07d2b;
+           transition:width .5s; }
+  #status { white-space:pre-wrap; line-height:1.7; font-size:14px; }
+  #log { font-family:ui-monospace,monospace; font-size:12px; color:#8a7f6d;
+         white-space:pre-wrap; max-height:180px; overflow:auto; }
+  .note { font-size:13px; color:#6b6357; line-height:1.7; }
+  a { color:#9a6a1d; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>英文论文 PDF 翻译</h1>
+  <p class="sub">上传英文论文，生成<b>中文版</b>和<b>中英对照版</b>，公式、图表、排版保留。
+  引擎：<a href="https://github.com/PDFMathTranslate-next/PDFMathTranslate-next">PDFMathTranslate-next</a>
+  （底层 <a href="https://github.com/funstory-ai/BabelDOC">BabelDOC</a>）。</p>
+
+  <div class="card">
+    <div id="drop"><b>把 PDF 拖到这里，或点击选择</b><br>
+      <span class="note" id="fname">还没选文件</span></div>
+    <input type="file" id="file" accept="application/pdf" hidden>
+
+    <label>翻译引擎</label>
+    <select id="engine">
+      <option value="siliconflowfree">SiliconFlow 免费服务（免 Key，推荐先试）</option>
+      <option value="openai">OpenAI 兼容接口（填自己的 Key / Base URL / 模型）</option>
+      <option value="bing">Bing 翻译（免 Key）</option>
+      <option value="google">Google 翻译（免 Key，国内网络可能不通）</option>
+    </select>
+
+    <div id="keybox" style="display:none">
+      <label>API Key（只存在你浏览器本地，不上传到本站服务器存储）</label>
+      <input id="api_key" type="password" placeholder="sk-..." autocomplete="off">
+      <div class="row">
+        <div><label>Base URL（留空=OpenAI 官方）</label>
+          <input id="base_url" placeholder="https://api.deepseek.com/v1"></div>
+        <div><label>模型</label>
+          <input id="model" placeholder="gpt-4o-mini / deepseek-chat"></div>
+      </div>
+    </div>
+
+    <label>后端地址（留空=与本页同源；GitHub Pages 演示页需填你部署的后端）</label>
+    <input id="backend" placeholder="https://your-server.example.com">
+
+    <button id="go" disabled>开始翻译</button>
+    <div class="bar" id="barwrap"><i id="bar"></i></div>
+    <div id="status"></div>
+    <div id="downloads"></div>
+    <div id="log"></div>
+  </div>
+
+  <p class="note">说明：扫描版（图片）PDF 效果较差；长论文耗时数分钟，请勿关页面。
+  Key 只保存在浏览器 localStorage，翻译时随请求发给后端转发给翻译引擎，后端不落盘、不记日志。</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+let pdfFile = null;
+// 恢复本地保存的设置（Key 只存浏览器）
+for (const id of ["engine","api_key","base_url","model","backend"]) {
+  const v = localStorage.getItem("pt_"+id);
+  if (v) $(id).value = v;
+  $(id).addEventListener("change", () => {
+    localStorage.setItem("pt_"+id, $(id).value); syncEngine();
+  });
+}
+function syncEngine(){ $("keybox").style.display =
+  $("engine").value === "openai" ? "block" : "none"; }
+syncEngine();
+const drop = $("drop"), fileInput = $("file");
+drop.onclick = () => fileInput.click();
+fileInput.onchange = () => setFile(fileInput.files[0]);
+["dragover","dragenter"].forEach(e => drop.addEventListener(e, ev => {
+  ev.preventDefault(); drop.classList.add("over"); }));
+["dragleave","drop"].forEach(e => drop.addEventListener(e, ev => {
+  ev.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", ev => setFile(ev.dataTransfer.files[0]));
+function setFile(f){
+  if (!f) return;
+  if (!f.name.toLowerCase().endsWith(".pdf")) { alert("只接受 PDF 文件"); return; }
+  pdfFile = f;
+  $("fname").textContent = f.name + "（" + (f.size/1048576).toFixed(2) + " MB）";
+  $("go").disabled = false;
+}
+function api(path){ return ($("backend").value.replace(/\/$/,"")) + path; }
+$("go").onclick = async () => {
+  if (!pdfFile) return;
+  $("go").disabled = true; $("downloads").innerHTML = "";
+  $("barwrap").style.display = "block"; $("bar").style.width = "2%";
+  $("status").textContent = "上传中…";
+  const fd = new FormData();
+  fd.append("file", pdfFile);
+  fd.append("engine", $("engine").value);
+  fd.append("api_key", $("api_key").value);
+  fd.append("base_url", $("base_url").value);
+  fd.append("model", $("model").value);
+  let job;
+  try {
+    const r = await fetch(api("/api/translate"), {method:"POST", body:fd});
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.detail || r.status);
+    job = j.job_id;
+  } catch (e) {
+    $("status").textContent = "提交失败：" + e.message +
+      "\n（若是演示页，请先在上方填后端地址）";
+    $("go").disabled = false; return;
+  }
+  $("status").textContent = "翻译中，任务 " + job + " …";
+  const timer = setInterval(async () => {
+    try {
+      const r = await fetch(api("/api/jobs/" + job));
+      const j = await r.json();
+      $("bar").style.width = Math.max(2, j.progress || 0) + "%";
+      $("log").textContent = (j.log_tail || []).join("\n");
+      if (j.status === "done") {
+        clearInterval(timer);
+        $("status").textContent = "翻译完成 ✅";
+        let html = "";
+        if (j.mono) html += `<a href="${api("/api/jobs/"+job+"/download/mono")}"><button class="dl">下载中文版</button></a>`;
+        if (j.dual) html += `<a href="${api("/api/jobs/"+job+"/download/dual")}"><button class="dl">下载中英对照版</button></a>`;
+        $("downloads").innerHTML = html;
+        $("go").disabled = false;
+      } else if (j.status === "error") {
+        clearInterval(timer);
+        $("status").textContent = "翻译失败：" + (j.error || "未知错误");
+        $("go").disabled = false;
+      }
+    } catch (e) { /* 网络抖动，继续轮询 */ }
+  }, 2000);
+};
+</script>
+</body>
+</html>

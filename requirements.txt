@@ -1,0 +1,8 @@
+fastapi>=0.115
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+# 翻译引擎：PDFMathTranslate-next（BabelDOC 官方参考实现）
+pdf2zh-next==2.10.2
+# 底层引擎 BabelDOC：pdf2zh-next 2.10.2 要求 >=0.7.1,<0.8.0，故锁定 0.7.1
+# （BabelDOC 最新 0.8.x 与当前 pdf2zh-next 不兼容，不要单独升级）
+babeldoc==0.7.1
